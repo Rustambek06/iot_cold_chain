@@ -1,0 +1,196 @@
+[
+    {
+        "id": "f6f2187d.f17ca8",
+        "type": "tab",
+        "label": "Flow 1",
+        "disabled": false,
+        "info": ""
+    },
+    {
+        "id": "3cc11d24.ff01a2",
+        "type": "comment",
+        "z": "f6f2187d.f17ca8",
+        "name": "WARNING: please check you have started this container with a volume that is mounted to /data\\n otherwise any flow changes are lost when you redeploy or upgrade the container\\n (e.g. upgrade to a more recent node-red docker image).\\n  If you are using named volumes you can ignore this warning.\\n Double click or see info side panel to learn how to start Node-RED in Docker to save your work",
+        "info": "\nTo start docker with a bind mount volume (-v option), for example:\n\n```\ndocker run -it -p 1880:1880 -v /home/user/node_red_data:/data --name mynodered nodered/node-red\n```\n\nwhere `/home/user/node_red_data` is a directory on your host machine where you want to store your flows.\n\nIf you do not do this then you can experiment and redploy flows, but if you restart or upgrade the container the flows will be disconnected and lost. \n\nThey will still exist in a hidden data volume, which can be recovered using standard docker techniques, but that is much more complex than just starting with a named volume as described above.",
+        "x": 350,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "ab5a985d67b7614e",
+        "type": "mqtt in",
+        "z": "f6f2187d.f17ca8",
+        "name": "",
+        "topic": "cargo/container_1/telemetry",
+        "qos": "2",
+        "datatype": "json",
+        "broker": "28b2cab92f975340",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 380,
+        "wires": [
+            [
+                "35cc5f40ca73f490",
+                "f1872c5a07a24da3"
+            ]
+        ]
+    },
+    {
+        "id": "35cc5f40ca73f490",
+        "type": "function",
+        "z": "f6f2187d.f17ca8",
+        "name": "function 1",
+        "func": "if (!msg.payload) return null;\n\nlet data = msg.payload;\nif (typeof data === \"string\") {\n    try {\n        data = JSON.parse(data);\n    } catch (e) {\n        node.error(\"JSON parsing error: \" + e.message);\n        return null;\n    }\n}\nconst temp = Number(parseFloat(data.temperature));\nconst hum = Number(parseFloat(data.humidity));\nconst containerId = String(data.container_id || \"container_1\");\n\nif (isNaN(temp) || isNaN(hum)) {\n    node.error(\"Temperature or humidity data is not a number!\");\n    return null;\n}\n\nmsg.measurement = \"environment\";\nmsg.payload = {\n    temperature: temp,   \n    humidity: hum        \n};\nmsg.tags = {\n    container_id: containerId\n};\n\nlet alertMsg = null;\nif (temp > 8.0) {\n    alertMsg = { payload: \"ON\", topic: \"cargo/container_1/alerts\" };\n} else {\n    alertMsg = { payload: \"OFF\", topic: \"cargo/container_1/alerts\" };\n}\n\nreturn [msg, alertMsg];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 380,
+        "wires": [
+            [
+                "7dc336cbb3b4cc3f"
+            ],
+            [
+                "321a6fc2f7d26f54"
+            ]
+        ]
+    },
+    {
+        "id": "321a6fc2f7d26f54",
+        "type": "mqtt out",
+        "z": "f6f2187d.f17ca8",
+        "name": "",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "28b2cab92f975340",
+        "x": 670,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "7dc336cbb3b4cc3f",
+        "type": "influxdb out",
+        "z": "f6f2187d.f17ca8",
+        "influxdb": "d61dcea245ffcc23",
+        "name": "",
+        "measurement": "environment",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "university",
+        "bucket": "cargo-telemetry",
+        "x": 770,
+        "y": 340,
+        "wires": []
+    },
+    {
+        "id": "f1872c5a07a24da3",
+        "type": "function",
+        "z": "f6f2187d.f17ca8",
+        "name": "Check Temperature Limit",
+        "func": "const temp = msg.payload.temperature;\nconst limit = 8.0; \n\nif (temp > limit) {\n    \n    const alertMessage = `🚨 *WARNING! Temperature violation!* \\n\\n` +\n        `📦 Container: *container_1*\\n` +\n        `🌡 Current temperature: *${temp}°C* (Threshold: ${limit}°C)\\n` +\n        `💧 Humidity: *${msg.payload.humidity}%*\\n` +\n        `⏰ Time: ${new Date().toLocaleTimeString()}`;\n        \n    msg.payload = {\n        chat_id: 1203837524,\n        text: alertMessage,\n        parse_mode: \"Markdown\" \n    };\n    \n    return msg;\n}\n\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 440,
+        "wires": [
+            [
+                "441b10c795260337"
+            ]
+        ]
+    },
+    {
+        "id": "441b10c795260337",
+        "type": "http request",
+        "z": "f6f2187d.f17ca8",
+        "name": "Telegram API",
+        "method": "POST",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "https://api.telegram.org/bot8679362222:AAGbl88r_Uxsi3-QjJZFPRR-UgA6erFUZRA/sendMessage",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 690,
+        "y": 440,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "28b2cab92f975340",
+        "type": "mqtt-broker",
+        "name": "",
+        "broker": "broker.hivemq.com",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "d61dcea245ffcc23",
+        "type": "influxdb",
+        "hostname": "127.0.0.1",
+        "port": 8086,
+        "protocol": "http",
+        "database": "database",
+        "name": "",
+        "usetls": false,
+        "tls": "",
+        "influxdbVersion": "2.0",
+        "url": "http://influxdb:8086",
+        "timeout": 10,
+        "rejectUnauthorized": true
+    },
+    {
+        "id": "4498b5e25c02e0a8",
+        "type": "global-config",
+        "env": [],
+        "modules": {
+            "node-red-contrib-influxdb": "0.7.0"
+        }
+    }
+]
